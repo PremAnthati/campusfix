@@ -117,6 +117,14 @@ test('returns per-field errors and leaves the collection unchanged', async () =>
   assert.equal(await Ticket.countDocuments(), 0);
 });
 
+test('rejects a title below the minimum length after trimming', async () => {
+  const count = await Ticket.countDocuments();
+  const response = await request('', 'POST', { ...valid, title: ' AB ' });
+  assert.equal(response.status, 400);
+  assert.deepEqual((await response.json()).fields, { title: 'Enter 3–100 characters.' });
+  assert.equal(await Ticket.countDocuments(), count);
+});
+
 test('distinguishes invalid IDs, missing tickets, and empty updates', async () => {
   assert.equal((await request('/invalid', 'PATCH', { status: 'Resolved' })).status, 400);
   const missing = `/${new mongoose.Types.ObjectId()}`;
@@ -175,7 +183,13 @@ test('rotates session IDs, revokes on logout, and rejects idle and absolute expi
   const active = await Session.findById(sessionId);
   assert.ok(active.expiresAt > nearExpiry);
   assert.ok(active.expiresAt <= active.absoluteExpiry);
-  assert.equal((await auth('logout', {}, rotated)).status, 204);
+  const logout = await auth('logout', {}, rotated);
+  assert.equal(logout.status, 204);
+  assert.equal(cookieFrom(logout), `${rotated.split('=')[0]}=`);
+  const clearedCookie = logout.headers.get('set-cookie');
+  assert.match(clearedCookie, /; Path=\/(?:;|$)/i);
+  const expiry = /; Expires=([^;]+)/i.exec(clearedCookie)?.[1];
+  assert.ok(Date.parse(expiry) < Date.now(), 'Logout expires the session cookie');
   assert.equal((await auth('session', undefined, rotated)).status, 401);
 
   const staff = await Account.findOne({ email: staffEmail });

@@ -8,6 +8,7 @@ const defaults = {
 
 export default function TicketDialog({ ticket, canDelete, onClose, onSave, onDelete }) {
   const dialog = useRef(null);
+  const titleInput = useRef(null);
   const [values, setValues] = useState(() => Object.fromEntries(
     Object.keys(defaults).map(key => [key, ticket?.[key] ?? defaults[key]]),
   ));
@@ -17,6 +18,7 @@ export default function TicketDialog({ ticket, canDelete, onClose, onSave, onDel
 
   useEffect(() => {
     dialog.current.showModal();
+    titleInput.current.focus();
   }, []);
 
   function change(event) {
@@ -73,7 +75,7 @@ export default function TicketDialog({ ticket, canDelete, onClose, onSave, onDel
       <form onSubmit={save}>
         <fieldset disabled={busy || confirmDelete}>
           <label>Issue title
-            <input autoFocus name="title" value={values.title} onChange={change} required minLength={3} maxLength={100} placeholder="e.g. Lights out in Room 204" {...errorProps('title')} />
+            <input ref={titleInput} name="title" value={values.title} onChange={change} required minLength={3} maxLength={100} placeholder="e.g. Lights out in Room 204" {...errorProps('title')} />
             {fieldError('title')}
           </label>
           <label>Location
