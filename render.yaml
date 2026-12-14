@@ -1,0 +1,15 @@
+services:
+  - type: web
+    name: campusfix
+    runtime: node
+    plan: free
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: HOST
+        value: 0.0.0.0
+      - key: NODE_ENV
+        value: production
+      - key: MONGODB_URI
+        sync: false

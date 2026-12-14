@@ -10,9 +10,11 @@ try {
   await connectDatabase();
   await Promise.all([Account.init(), LoginAttempt.init(), Session.init()]);
   const port = Number(process.env.PORT || 4100);
-  const server = createApp({ serveClient: true }).listen(port, '127.0.0.1');
+  const host = process.env.HOST || '127.0.0.1';
+  const publicOrigin = process.env.APP_ORIGIN || process.env.RENDER_EXTERNAL_URL;
+  const server = createApp({ serveClient: true, publicOrigin }).listen(port, host);
   await once(server, 'listening');
-  console.log(`CampusFix listening on http://127.0.0.1:${port}`);
+  console.log(`CampusFix listening on ${host}:${port}`);
 
   function shutdown() {
     server.close(async () => {

@@ -1,4 +1,5 @@
 import express from 'express';
+import mongoose from 'mongoose';
 import { fileURLToPath } from 'node:url';
 import { createAuth, sameOrigin } from './auth.js';
 import { tickets } from './tickets.js';
@@ -18,6 +19,10 @@ export function createApp({ serveClient = false, publicOrigin = process.env.APP_
   });
   app.use('/api', sameOrigin(publicOrigin ? new URL(publicOrigin).origin : undefined));
   app.use('/api', express.json({ limit: '16kb' }));
+  app.get('/api/health', (_req, res) => {
+    const ready = mongoose.connection.readyState === 1;
+    res.status(ready ? 200 : 503).json({ status: ready ? 'ready' : 'unavailable' });
+  });
   app.use('/api/auth', auth.routes);
   app.use('/api/tickets', auth.requireUser, tickets);
   app.use('/api', (_req, res) => res.status(404).json({ message: 'API route not found.' }));

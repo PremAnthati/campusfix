@@ -86,7 +86,13 @@ Passwords are stored as salted scrypt hashes. On sign-in the server issues a fre
 
 Login requests use two MongoDB-backed fixed-window limits: 25 attempts per IP and eight per normalized email in each 15-minute window. A throttled request returns `429` and `Retry-After` in seconds. State-changing requests carrying a mismatched browser origin are rejected.
 
-For production, set `NODE_ENV=production` and `APP_ORIGIN` to the public HTTPS origin. Express stays on loopback behind the TLS reverse proxy and uses a Secure, host-only cookie. Set `TRUST_PROXY` to the exact trusted proxy addresses when Express is reachable exclusively through those proxies so the per-IP limiter can identify the client. The trusted proxy must overwrite forwarded headers. Leave `APP_ORIGIN` and `TRUST_PROXY` unset for the local HTTP setup.
+For production, set `NODE_ENV=production` and `APP_ORIGIN` to the public HTTPS origin. Express listens on loopback by default behind the TLS reverse proxy and uses a Secure, host-only cookie. Set `TRUST_PROXY` to the exact trusted proxy addresses when Express is reachable exclusively through those proxies so the per-IP limiter can identify the client. The trusted proxy must overwrite forwarded headers. Leave `APP_ORIGIN` and `TRUST_PROXY` unset for the local HTTP setup.
+
+## Deploy on Render
+
+Create a Render Blueprint from this repository and provide the MongoDB Atlas connection string as the secret `MONGODB_URI`. Specify the database name in the URI and allow the web service's outbound IP ranges in Atlas. The Blueprint builds React, serves it from Express, and uses `/api/health` as the readiness check. CampusFix uses Render's HTTPS URL as the cookie origin unless you set `APP_ORIGIN` explicitly for a custom domain. [Render Blueprints](https://render.com/docs/blueprint-spec) · [Atlas connection setup](https://www.mongodb.com/docs/atlas/connect-to-database-deployment/)
+
+Run `npm run user:create` from a trusted machine with network access to the Atlas database, using the account setup steps above and the deployment's `MONGODB_URI`. To load sample tickets into a demo database, run `npm run seed` against the same database. Keep the MongoDB URI and account passwords out of GitHub. [Render outbound IP ranges](https://render.com/docs/outbound-ip-addresses)
 
 ## API
 

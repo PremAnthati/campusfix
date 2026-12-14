@@ -142,6 +142,9 @@ test('rejects malformed JSON, limits payload size, and reports missing API route
   assert.equal((await malformed.json()).message, 'Invalid JSON body.');
   assert.equal((await request('', 'POST', { description: 'x'.repeat(17000) })).status, 413);
   assert.equal((await fetch(`${base}/missing`)).status, 404);
+  const health = await fetch(`${base}/health`);
+  assert.equal(health.status, 200);
+  assert.deepEqual(await health.json(), { status: 'ready' });
 });
 
 test('requires authentication and applies live role permissions to ticket deletion', async () => {
