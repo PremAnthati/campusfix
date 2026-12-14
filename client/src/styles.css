@@ -21,7 +21,6 @@ h1, h2, h3, p { margin: 0; }
 .brand { display: inline-flex; gap: 11px; align-items: center; font-size: 21px; font-weight: 750; letter-spacing: -.65px; }
 .brand-mark, .stat-icon { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 11px; }
 .brand-mark { color: white; background: var(--accent); }
-.workspace { color: var(--muted); font-size: 14px; font-weight: 600; }
 main { padding-block: 49px 32px; }
 .intro { margin-bottom: 29px; }
 h1 { font-size: clamp(32px, 4vw, 43px); letter-spacing: -.055em; line-height: 1.12; }
@@ -126,4 +125,22 @@ textarea { resize: vertical; }
   tbody td:nth-child(2) { overflow-wrap: anywhere; }
   tbody td:nth-child(5) { grid-column: 1 / -1; font-size: 12px; }
   tbody td:last-child { grid-column: 3; grid-row: 1; justify-self: end; padding: 0; }
+}
+
+.account-menu { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.account-details { display: grid; gap: 3px; color: var(--muted); font-size: 12px; text-align: right; min-width: 0; overflow-wrap: anywhere; }
+.account-details span:first-child { font-size: 13px; font-weight: 650; color: #27314a; }
+.account-menu .button { white-space: nowrap; }
+.auth-notice { margin: 0 0 16px; }
+.auth-page { display: grid; min-height: 100svh; place-items: center; padding: 24px; }
+.auth-card { width: min(100%, 420px); padding: clamp(22px, 6vw, 34px); border: 1px solid var(--line); border-radius: 15px; background: white; box-shadow: 0 12px 34px #20203b0d; }
+.auth-card h1 { font-size: 31px; margin: 26px 0 17px; }
+.auth-card .button { width: 100%; margin-top: 18px; }
+.auth-message { font-size: 14px; color: var(--muted); margin-bottom: 14px; }
+
+@media (max-width: 530px) {
+  .account-details span:first-child { display: none; }
+  .topbar-inner { gap: 8px; }
+  .account-menu { gap: 6px; }
+  .account-menu .button { padding-inline: 8px; }
 }

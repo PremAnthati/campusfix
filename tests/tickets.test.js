@@ -1,10 +1,13 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { after, before, test } from 'node:test';
 import mongoose from 'mongoose';
 import { createApp } from '../server/app.js';
 import { connectDatabase } from '../server/db.js';
+import { Account, hashPassword } from '../server/accounts.js';
+import { LoginAttempt } from '../server/login-limits.js';
+import { Session } from '../server/sessions.js';
 import { Ticket } from '../server/tickets.js';
 
 const valid = {
@@ -17,13 +20,26 @@ const valid = {
 
 let server;
 let base;
+let adminCookie;
+const adminEmail = 'admin@example.test';
+const staffEmail = 'staff@example.test';
+const password = 'local test credential only';
 const databaseName = `campusfix_test_${randomUUID().replaceAll('-', '')}`;
 
 before(async () => {
   await connectDatabase({ dbName: databaseName });
+  await Promise.all([Account.init(), LoginAttempt.init(), Session.init()]);
+  const passwordHash = await hashPassword(password);
+  await Account.create([
+    { email: adminEmail, role: 'admin', passwordHash },
+    { email: staffEmail, role: 'staff', passwordHash },
+  ]);
   server = createApp().listen(0, '127.0.0.1');
   await once(server, 'listening');
   base = `http://127.0.0.1:${server.address().port}/api`;
+  const login = await auth('login', { email: adminEmail, password });
+  assert.equal(login.status, 200);
+  adminCookie = cookieFrom(login);
 });
 
 after(async () => {
@@ -35,10 +51,30 @@ after(async () => {
   }
 });
 
-function request(path = '', method = 'GET', body) {
+function cookieFrom(response) {
+  return response.headers.get('set-cookie')?.split(';')[0];
+}
+
+function auth(path, body, cookie, extraHeaders = {}) {
+  return fetch(`${base}/auth/${path}`, {
+    method: body === undefined ? 'GET' : 'POST',
+    headers: {
+      ...(cookie && { Cookie: cookie }),
+      ...(body !== undefined && { 'Content-Type': 'application/json' }),
+      ...extraHeaders,
+    },
+    ...(body !== undefined && { body: JSON.stringify(body) }),
+  });
+}
+
+function request(path = '', method = 'GET', body, cookie = adminCookie) {
   return fetch(`${base}/tickets${path}`, {
     method,
-    ...(body !== undefined && { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
+    headers: {
+      ...(cookie && { Cookie: cookie }),
+      ...(body !== undefined && { 'Content-Type': 'application/json' }),
+    },
+    ...(body !== undefined && { body: JSON.stringify(body) }),
   });
 }
 
@@ -98,4 +134,86 @@ test('rejects malformed JSON, limits payload size, and reports missing API route
   assert.equal((await malformed.json()).message, 'Invalid JSON body.');
   assert.equal((await request('', 'POST', { description: 'x'.repeat(17000) })).status, 413);
   assert.equal((await fetch(`${base}/missing`)).status, 404);
+});
+
+test('requires authentication and applies live role permissions to ticket deletion', async () => {
+  assert.equal((await request('', 'GET', undefined, '')).status, 401);
+  assert.equal((await request('', 'POST', valid, '')).status, 401);
+  const signedIn = await auth('login', { email: staffEmail.toUpperCase(), password });
+  assert.equal(signedIn.status, 200);
+  assert.deepEqual(await signedIn.json(), { user: { email: staffEmail, role: 'staff' } });
+  const staffCookie = cookieFrom(signedIn);
+  const created = await request('', 'POST', valid, staffCookie);
+  assert.equal(created.status, 201);
+  const { ticket } = await created.json();
+  assert.equal((await request(`/${ticket._id}`, 'PATCH', { status: 'Resolved' }, staffCookie)).status, 200);
+  assert.equal((await request(`/${ticket._id}`, 'DELETE', undefined, staffCookie)).status, 403);
+  assert.ok(await Ticket.exists({ _id: ticket._id }));
+  await Account.updateOne({ email: staffEmail }, { role: 'admin' });
+  try {
+    assert.equal((await request(`/${ticket._id}`, 'DELETE', undefined, staffCookie)).status, 204);
+  } finally {
+    await Account.updateOne({ email: staffEmail }, { role: 'staff' });
+  }
+});
+
+test('rotates session IDs, revokes on logout, and rejects idle and absolute expiry', async () => {
+  const first = await auth('login', { email: staffEmail, password });
+  assert.match(first.headers.get('set-cookie'), /HttpOnly/);
+  assert.match(first.headers.get('set-cookie'), /SameSite=Strict/);
+  const original = cookieFrom(first);
+  const second = await auth('login', { email: staffEmail, password }, original);
+  const rotated = cookieFrom(second);
+  assert.notEqual(original, rotated);
+  assert.equal((await auth('session', undefined, original)).status, 401);
+  const sessionId = createHash('sha256').update(rotated.split('=')[1]).digest('hex');
+  const nearExpiry = new Date(Date.now() + 60_000);
+  await Session.updateOne({ _id: sessionId }, { expiresAt: nearExpiry });
+  assert.equal((await auth('session', undefined, rotated)).status, 200);
+  assert.equal((await Session.findById(sessionId)).expiresAt.getTime(), nearExpiry.getTime());
+  assert.equal((await request('', 'GET', undefined, rotated)).status, 200);
+  const active = await Session.findById(sessionId);
+  assert.ok(active.expiresAt > nearExpiry);
+  assert.ok(active.expiresAt <= active.absoluteExpiry);
+  assert.equal((await auth('logout', {}, rotated)).status, 204);
+  assert.equal((await auth('session', undefined, rotated)).status, 401);
+
+  const staff = await Account.findOne({ email: staffEmail });
+  await Session.deleteMany({ accountId: staff._id });
+  const idle = cookieFrom(await auth('login', { email: staffEmail, password }));
+  await Session.updateOne({ accountId: staff._id }, { expiresAt: new Date(Date.now() - 1) });
+  assert.equal((await auth('session', undefined, idle)).status, 401);
+
+  const absolute = cookieFrom(await auth('login', { email: staffEmail, password }));
+  await Session.updateMany({ accountId: staff._id }, { absoluteExpiry: new Date(Date.now() - 1) });
+  assert.equal((await request('', 'GET', undefined, absolute)).status, 401);
+});
+
+test('rejects cross-origin sign-in and sign-out requests', async () => {
+  const headers = { Origin: 'https://another.example' };
+  assert.equal((await auth('login', { email: adminEmail, password }, undefined, headers)).status, 403);
+  assert.equal((await auth('logout', {}, adminCookie, headers)).status, 403);
+  assert.equal((await auth('session', undefined, adminCookie)).status, 200);
+});
+
+test('uses generic credential errors and enforces both rate limits', async () => {
+  await LoginAttempt.deleteMany({});
+  const email = 'unknown@example.test';
+  const missing = await auth('login', { email, password });
+  const wrong = await auth('login', { email: staffEmail, password: 'incorrect' });
+  assert.equal(missing.status, 401);
+  assert.equal(wrong.status, 401);
+  assert.deepEqual(await missing.json(), await wrong.json());
+
+  const attempts = await Promise.all(Array.from({ length: 8 }, () => auth('login', { email, password: '' })));
+  assert.equal(attempts.filter(response => response.status === 400).length, 7);
+  const blocked = attempts.find(response => response.status === 429);
+  assert.ok(blocked);
+  assert.ok(Number(blocked.headers.get('retry-after')) > 0);
+  assert.equal((await auth('login', { email: staffEmail, password })).status, 200);
+
+  for (let count = 0; count < 14; count++) {
+    assert.equal((await auth('login', {})).status, 400);
+  }
+  assert.equal((await auth('login', { email: adminEmail, password })).status, 429);
 });

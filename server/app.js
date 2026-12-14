@@ -1,16 +1,25 @@
 import express from 'express';
 import { fileURLToPath } from 'node:url';
+import { createAuth, sameOrigin } from './auth.js';
 import { tickets } from './tickets.js';
 
-export function createApp({ serveClient = false } = {}) {
+export function createApp({ serveClient = false, publicOrigin = process.env.APP_ORIGIN } = {}) {
+  const secure = publicOrigin ? new URL(publicOrigin).protocol === 'https:' : false;
+  if (process.env.NODE_ENV === 'production' && !secure) {
+    throw new Error('Set APP_ORIGIN to the public HTTPS origin in production.');
+  }
   const app = express();
+  if (process.env.TRUST_PROXY) app.set('trust proxy', process.env.TRUST_PROXY);
+  const auth = createAuth({ secure });
   app.disable('x-powered-by');
   app.use('/api', (_req, res, next) => {
     res.set('Cache-Control', 'no-store');
     next();
   });
+  app.use('/api', sameOrigin(publicOrigin ? new URL(publicOrigin).origin : undefined));
   app.use('/api', express.json({ limit: '16kb' }));
-  app.use('/api/tickets', tickets);
+  app.use('/api/auth', auth.routes);
+  app.use('/api/tickets', auth.requireUser, tickets);
   app.use('/api', (_req, res) => res.status(404).json({ message: 'API route not found.' }));
 
   if (serveClient) {

@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import mongoose from 'mongoose';
+import { requireAdmin } from './auth.js';
 
 import { categories, priorities, statuses } from '../shared/ticket-options.js';
 
@@ -79,7 +80,7 @@ tickets.patch('/:id', async (req, res) => {
   res.json({ ticket });
 });
 
-tickets.delete('/:id', async (req, res) => {
+tickets.delete('/:id', requireAdmin, async (req, res) => {
   const ticket = await Ticket.findByIdAndDelete(req.params.id);
   if (!ticket) return res.status(404).json({ message: 'Ticket not found.' });
   res.sendStatus(204);

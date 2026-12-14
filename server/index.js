@@ -2,9 +2,13 @@ import mongoose from 'mongoose';
 import { once } from 'node:events';
 import { createApp } from './app.js';
 import { connectDatabase } from './db.js';
+import { Account } from './accounts.js';
+import { LoginAttempt } from './login-limits.js';
+import { Session } from './sessions.js';
 
 try {
   await connectDatabase();
+  await Promise.all([Account.init(), LoginAttempt.init(), Session.init()]);
   const port = Number(process.env.PORT || 4100);
   const server = createApp({ serveClient: true }).listen(port, '127.0.0.1');
   await once(server, 'listening');

@@ -6,7 +6,7 @@ const defaults = {
   title: '', location: '', description: '', category: 'Facilities', priority: 'Medium', status: 'Open',
 };
 
-export default function TicketDialog({ ticket, onClose, onSave, onDelete }) {
+export default function TicketDialog({ ticket, canDelete, onClose, onSave, onDelete }) {
   const dialog = useRef(null);
   const [values, setValues] = useState(() => Object.fromEntries(
     Object.keys(defaults).map(key => [key, ticket?.[key] ?? defaults[key]]),
@@ -99,7 +99,7 @@ export default function TicketDialog({ ticket, onClose, onSave, onDelete }) {
           </div>
         ) : (
           <div className="dialog-actions">
-            {ticket && <button type="button" className="text-danger" onClick={() => setConfirmDelete(true)} disabled={busy}>Delete request</button>}
+            {ticket && canDelete && <button type="button" className="text-danger" onClick={() => setConfirmDelete(true)} disabled={busy}>Delete request</button>}
             <button type="button" className="button secondary cancel" onClick={onClose} disabled={busy}>Cancel</button>
             <button type="submit" className="button primary" disabled={busy}>{busy ? 'Saving…' : ticket ? 'Save changes' : 'Create request'}</button>
           </div>

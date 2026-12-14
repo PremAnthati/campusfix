@@ -1,7 +1,7 @@
-export async function ticketRequest(path = '', { method = 'GET', body, signal } = {}) {
+export async function apiRequest(path = '', { method = 'GET', body, signal } = {}) {
   let response;
   try {
-    response = await fetch(`/api/tickets${path}`, {
+    response = await fetch(`/api${path}`, {
       method,
       signal,
       ...(body && { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
@@ -16,7 +16,17 @@ export async function ticketRequest(path = '', { method = 'GET', body, signal } 
   if (!response.ok || !data) {
     throw Object.assign(new Error(data?.message || 'CampusFix returned an unexpected response.'), {
       fields: data?.fields ?? {},
+      status: response.status,
     });
   }
   return data;
+}
+
+export async function ticketRequest(path = '', options) {
+  try {
+    return await apiRequest(`/tickets${path}`, options);
+  } catch (error) {
+    if (error.status === 401) window.dispatchEvent(new Event('campusfix-session-ended'));
+    throw error;
+  }
 }

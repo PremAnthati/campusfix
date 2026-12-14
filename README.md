@@ -9,7 +9,7 @@ CampusFix is a maintenance desk for campus facilities teams. It gives staff one 
 1. Select **New request** and add the issue title, location, category, and priority. Add a description if it helps the maintenance team.
 2. Find work using the status counters, status and priority filters, or keyword search across titles, locations, and categories.
 3. Open a request using its arrow button. Edit its details or change the status to **Open**, **In progress**, or **Resolved**. A resolved request can be reopened.
-4. Delete entries from the edit dialog after confirming the action.
+4. Administrators can delete entries from the edit dialog after confirming the action.
 
 ![CampusFix request editor showing an in-progress ticket](docs/edit-request.png)
 
@@ -24,7 +24,7 @@ flowchart LR
 ```
 
 - `client/src/` contains the dashboard, request dialog, API client, and styles.
-- `server/` contains the Express app, request validation, Mongoose model, and database connection.
+- `server/` contains the Express app, account and session logic, login rate limiting, ticket validation, and MongoDB models.
 - `shared/` contains the allowed categories, priorities, and statuses.
 - `tests/` contains integration tests using the real Express app and MongoDB.
 - `scripts/seed.js` adds fictional demo requests. Rerunning it preserves existing edits and restores any missing demo entries.
@@ -45,8 +45,24 @@ From the project root:
 npm ci
 cp .env.example .env
 npm run seed
+```
+
+Provision a local administrator account. The prompt keeps the password out of command history, and the subshell clears the environment variable when setup finishes.
+
+```sh
+(
+  printf 'Choose a password (15–128 characters): '
+  IFS= read -rs CAMPUSFIX_PASSWORD
+  printf '\n'
+  export CAMPUSFIX_PASSWORD
+  npm run user:create -- admin@example.test admin
+)
 npm run dev
 ```
+
+Use the email and password you chose on the sign-in screen. To create a staff account, repeat the provisioning command with a different email and the `staff` role.
+
+![CampusFix sign-in form](docs/sign-in.png)
 
 Open **http://127.0.0.1:5173**. Seeding is optional. `MONGODB_URI` defaults to `mongodb://127.0.0.1:27017/campusfix` and can be set in `.env`. The Express API listens on port 4100 by default, and Vite proxies requests to it.
 
@@ -59,28 +75,44 @@ npm start
 
 Open **http://127.0.0.1:4100** unless you configured a different `PORT`.
 
+## Authentication and authorization
+
+| Role | Permissions |
+| --- | --- |
+| Staff | List, create, and edit requests, including changing status |
+| Administrator | All staff permissions plus deletion |
+
+Passwords are stored as salted scrypt hashes. On sign-in the server issues a fresh random session token in an HttpOnly, SameSite=Strict cookie and stores only its hash in MongoDB. Sessions expire after 30 minutes without ticket API activity or after eight hours total. Signing out revokes the current session in MongoDB. The API loads the account's current role on each authenticated request. [OWASP password storage guidance](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html) · [OWASP session management guidance](https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html)
+
+Login requests use two MongoDB-backed fixed-window limits: 25 attempts per IP and eight per normalized email in each 15-minute window. A throttled request returns `429` and `Retry-After` in seconds. State-changing requests carrying a mismatched browser origin are rejected.
+
+For production, set `NODE_ENV=production` and `APP_ORIGIN` to the public HTTPS origin. Express stays on loopback behind the TLS reverse proxy and uses a Secure, host-only cookie. Set `TRUST_PROXY` to the exact trusted proxy addresses when Express is reachable exclusively through those proxies so the per-IP limiter can identify the client. The trusted proxy must overwrite forwarded headers. Leave `APP_ORIGIN` and `TRUST_PROXY` unset for the local HTTP setup.
+
 ## API
 
 | Method | Path | Result |
 | --- | --- | --- |
+| POST | `/api/auth/login` | `200` with `{ user }` and a session cookie. Accepts email and password |
+| GET | `/api/auth/session` | `200` with the signed-in `{ user }`, or `401` |
+| POST | `/api/auth/logout` | `204` and revocation of the current session |
 | GET | `/api/tickets` | `200` with `{ tickets }`, newest first |
 | POST | `/api/tickets` | `201` with `{ ticket }`. Requires title, location, category, and priority |
 | PATCH | `/api/tickets/:id` | `200` with `{ ticket }`. Accepts one or more editable fields |
-| DELETE | `/api/tickets/:id` | `204` after deletion |
+| DELETE | `/api/tickets/:id` | `204` after deletion. Administrator only |
 
 Validation errors return `400` with `{ message, fields }` where field-specific errors apply. A valid ID that no longer exists returns `404`.
 
 ## Tests
 
-With MongoDB running, execute `npm test`. The suite starts Express on an ephemeral port and creates a uniquely named test database, which it drops during teardown. The MongoDB user needs permission to write to that database and drop it. A local MongoDB instance is suitable for tests when an Atlas user is restricted to the application database.
+With MongoDB running, execute `npm test`. The suite starts Express on an ephemeral port and creates a uniquely named test database, which it drops during teardown. Tests also check roles, session rotation and expiry, logout, origin validation, and login rate limits. The MongoDB user needs permission to write to that database and drop it. A local MongoDB instance is suitable for tests when an Atlas user is restricted to the application database.
 
 The integration tests cover creating, listing, editing, reopening, and deleting tickets. They also check persisted values, invalid fields, malformed JSON, payload limits, missing IDs, and unknown routes.
 
-A Chrome browser check also verified creating a request, finding it after reload, filtering by location and priority, resolving it, cancelling and confirming deletion, and opening the edit dialog at a 390 px viewport.
+A Chrome browser check also verified incorrect credentials, session persistence on reload, sign-out, and the staff and administrator controls. It covered creating a request, filtering by location and priority, resolving it, cancelling and confirming deletion, and opening the edit dialog at a 390 px viewport.
 
 ## Known limitations
 
-CampusFix is a local, shared workspace demo. It has no accounts, permissions, attachments, or audit history. Search and filters run in the browser over the complete request list, which is suitable for a small desk. Concurrent edits to the same field use the last saved value.
+CampusFix is a single shared workspace. Accounts are provisioned by the operator through the CLI. Self-registration, password reset, MFA, attachments, and audit history are outside the demo scope. Search and filters run in the browser over the complete request list, which is suitable for a small desk. Concurrent edits to the same field use the last saved value.
 
 ## AI development experience
 

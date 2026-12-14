@@ -4,6 +4,7 @@ import {
   ArrowUpRight, CircleCheck, ClipboardList, Clock3, Files, MapPin, Plus, Search, Wrench,
 } from 'lucide-react';
 import { ticketRequest } from './api.js';
+import AuthGate from './AuthGate.jsx';
 import TicketDialog from './TicketDialog.jsx';
 import { priorities, statusClass, statuses } from '../../shared/ticket-options.js';
 import './styles.css';
@@ -16,7 +17,7 @@ const comparisons = [
 ];
 const dateFormat = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
 
-function App() {
+function Dashboard({ user, onSignOut, signingOut, signOutError }) {
   const [tickets, setTickets] = useState([]);
   const [status, setStatus] = useState('all');
   const [priority, setPriority] = useState('all');
@@ -87,10 +88,14 @@ function App() {
       <header className="topbar">
         <div className="shell topbar-inner">
           <div className="brand"><span className="brand-mark"><Wrench size={21} aria-hidden="true" /></span>CampusFix</div>
-          <span className="workspace">Campus facilities</span>
+          <div className="account-menu">
+            <div className="account-details"><span>{user.email}</span><span>{user.role === 'admin' ? 'Administrator' : 'Staff'}</span></div>
+            <button type="button" className="button secondary" onClick={onSignOut} disabled={signingOut}>{signingOut ? 'Signing out…' : 'Sign out'}</button>
+          </div>
         </div>
       </header>
       <main className="shell">
+        {signOutError && <p className="notice error auth-notice" role="alert">{signOutError}</p>}
         <section className="intro">
           <div>
             <h1>Maintenance desk</h1>
@@ -160,9 +165,9 @@ function App() {
         </section>
         <div className="feedback" role="status">{feedback && <span><CircleCheck size={16} aria-hidden="true" />{feedback}</span>}</div>
       </main>
-      {dialog && <TicketDialog ticket={dialog.ticket} onSave={saveTicket} onDelete={deleteTicket} onClose={closeDialog} />}
+      {dialog && <TicketDialog ticket={dialog.ticket} canDelete={user.role === 'admin'} onSave={saveTicket} onDelete={deleteTicket} onClose={closeDialog} />}
     </>
   );
 }
 
-createRoot(document.getElementById('root')).render(<App />);
+createRoot(document.getElementById('root')).render(<AuthGate Dashboard={Dashboard} />);
