@@ -1,0 +1,25 @@
+{
+  "name": "campusfix",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "node --env-file-if-exists=.env scripts/dev.js",
+    "build": "vite build",
+    "start": "node --env-file-if-exists=.env server/index.js",
+    "seed": "node --env-file-if-exists=.env scripts/seed.js",
+    "test": "node --env-file-if-exists=.env --test"
+  },
+  "dependencies": {
+    "@vitejs/plugin-react": "6.3.1",
+    "express": "5.3.0",
+    "lucide-react": "1.91.0",
+    "mongoose": "9.13.4",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "vite": "8.4.3"
+  }
+}
